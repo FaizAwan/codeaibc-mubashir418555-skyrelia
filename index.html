@@ -153,7 +153,7 @@ footer{padding:70px clamp(18px,6vw,80px) 34px;border-top:1px solid var(--line);b
 </style></head><body>
 <div id="loader"><div class="rotor"><i></i></div><div class="logo">SKY<span>RELIA</span></div>
 <div class="eyebrow">Spooling up the rotor</div><div class="loadbar"><div id="loadFill"></div></div><div id="loadPct">0%</div>
-<button id="tapSound">🔊 Rotor starts automatically — tap anywhere if silent</button></div>
+
 <div id="cursor"></div>
 <nav><a class="logo" href="#top">SKY<span>RELIA</span></a>
 <div class="links"><a href="#fleet">Fleet</a><a href="#book">Book</a><a href="#routes">Routes</a><a href="#safety">Safety</a><a href="#faq">FAQ</a></div>
@@ -237,7 +237,7 @@ footer{padding:70px clamp(18px,6vw,80px) 34px;border-top:1px solid var(--line);b
 
 <div class="modal" id="detailModal"><div class="box wide"><button class="x" data-close>✕</button><div id="detailBody"></div></div></div>
 <div class="modal" id="authModal"><div class="box"><button class="x" data-close>✕</button><div id="authBody"></div></div></div>
-<button id="soundBtn">🔇 Rotor sound off</button>
+
 <div id="toast"></div>
 
 <script>
@@ -465,13 +465,13 @@ function rotorStop(fadeMs){
  g.linearRampToValueAtTime(0,t+(fadeMs||900)/1000);
  rotorOn=false;updateSoundBtn();
 }
-function updateSoundBtn(){$('#soundBtn').textContent=rotorOn?'🔊 Rotor sound on':'🔇 Rotor sound off';
- const tb=$('#tapSound');if(tb)tb.textContent=rotorOn?'🔊 Rotor spooling… tap to mute':'🔊 Rotor starts automatically — tap anywhere if silent'}
-$('#tapSound').onclick=()=>{userWantsSound=!rotorOn;userMuted=rotorOn;rotorOn?rotorStop(500):rotorStart(1800)};
-$('#soundBtn').onclick=()=>{userWantsSound=!rotorOn;userMuted=rotorOn;rotorOn?rotorStop(600):rotorStart(1400)};
+
+function updateSoundBtn(){}
+
+
 /* Maximum automation: try autoplay immediately; if the browser blocks it,
    start automatically on the FIRST interaction anywhere on the page. */
-function tryAutoRotor(){
+function tryAutoRotor(){if($('#loader.done'))return;
  if(userMuted)return;
  try{
   rotorStart(2200);
@@ -485,7 +485,7 @@ function disarmAutoRotor(){
  if(!autoRotorArmed)return;autoRotorArmed=false;
  ['pointerdown','touchstart','keydown','click'].forEach(ev=>removeEventListener(ev,firstInteraction,true));
 }
-function firstInteraction(e){
+function firstInteraction(e){if($('#loader.done'))return;
  if(userMuted||!autoRotorArmed)return;
  if(e.target&&e.target.closest&&e.target.closest('#tapSound,#soundBtn'))return; // buttons handle themselves
  userWantsSound=true; // a tap anywhere means: hear the rotor, keep it on
@@ -504,7 +504,7 @@ setTimeout(finishLoad,3500); // hard failsafe, loader never stuck
 let loaded=false;
 function finishLoad(){if(loaded)return;loaded=true;clearInterval(loadIv);$('#loadFill').style.width='100%';$('#loadPct').textContent='100%';
  setTimeout(()=>{$('#loader').classList.add('done');
-  if(rotorOn&&!userWantsSound)rotorStop(1600); // fade politely after loading
+userWantsSound=false;disarmAutoRotor();if(rotorOn)rotorStop(600);
  },350)}
 updateSoundBtn();
 </script></body></html>
