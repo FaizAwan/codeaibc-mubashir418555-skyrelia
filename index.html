@@ -20,6 +20,9 @@ h1,h2,h3,.serif{font-family:"Cormorant Garamond",serif;font-weight:600}
 @keyframes spin{to{transform:rotate(360deg)}}
 .loadbar{width:min(340px,80vw);height:2px;background:rgba(255,255,255,.15)}#loadFill{height:100%;width:0;background:var(--gold);transition:width .2s}
 #loadPct{letter-spacing:.3em;color:var(--gold2);font-size:13px}
+.loadhint{letter-spacing:.28em;text-transform:uppercase;font-size:11px;color:var(--gold2);opacity:.85;animation:hintPulse 1.6s ease-in-out infinite}
+.loadhint.off{opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
+@keyframes hintPulse{0%,100%{opacity:.45}50%{opacity:1}}
 /* cursor */
 #cursor{position:fixed;width:34px;height:34px;border:1.5px solid var(--gold);border-radius:50%;pointer-events:none;z-index:180;transform:translate(-50%,-50%);transition:width .2s,height .2s;mix-blend-mode:difference}
 .spark{position:fixed;width:5px;height:5px;background:var(--gold2);border-radius:50%;pointer-events:none;z-index:179;animation:spark .8s forwards}
@@ -149,7 +152,7 @@ footer{padding:70px clamp(18px,6vw,80px) 34px;border-top:1px solid var(--line);b
 .meter i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--gold2))}
 </style></head><body>
 <div id="loader"><div class="rotor"><i></i></div><div class="logo">SKY<span>RELIA</span></div>
-<div class="eyebrow">Spooling up the rotor</div><div class="loadbar"><div id="loadFill"></div></div><div id="loadPct">0%</div>
+<div class="eyebrow">Spooling up the rotor</div><div class="loadbar"><div id="loadFill"></div></div><div id="loadPct">0%</div><div class="loadhint" id="loadHint">Tap anywhere to hear the rotor</div>
 </div>
 <div id="cursor"></div>
 <nav><a class="logo" href="#top">SKY<span>RELIA</span></a>
@@ -411,7 +414,7 @@ addEventListener('pointermove',e=>{cur.style.left=e.clientX+'px';cur.style.top=e
  const now=Date.now();if(now-lastSpark>90&&matchMedia('(pointer:fine)').matches){lastSpark=now;const s=document.createElement('div');s.className='spark';
  s.style.left=e.clientX+'px';s.style.top=e.clientY+'px';document.body.appendChild(s);setTimeout(()=>s.remove(),820)}});
 /* ===== Helicopter rotor sound (WebAudio, synthesized) ===== */
-let AC=null,rotorNodes=null,rotorOn=false,autoRotorArmed=true,loaderActive=true;
+let AC=null,rotorNodes=null,rotorOn=false,autoRotorArmed=true,loaderActive=true,autoRetryIv=null;
 function buildRotor(){
  AC=new (window.AudioContext||window.webkitAudioContext)();
  const master=AC.createGain();master.gain.value=0;master.connect(AC.destination);
@@ -443,7 +446,7 @@ function rotorStart(spoolMs){
   if(AC.state==='suspended')AC.resume();
   const t=AC.currentTime,g=rotorNodes.master.gain;
   g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);
-  g.linearRampToValueAtTime(.55,t+(spoolMs||1600)/1000); // spool up
+  g.linearRampToValueAtTime(.8,t+(spoolMs||1600)/1000); // spool up, clearly audible
   rotorNodes.whine.frequency.cancelScheduledValues(t);
   rotorNodes.whine.frequency.setValueAtTime(320,t);
   rotorNodes.whine.frequency.exponentialRampToValueAtTime(880,t+(spoolMs||1600)/1000);
@@ -467,17 +470,18 @@ function rotorStop(fadeMs){
    automatically and invisibly on the first interaction anywhere - but only
    while the loader is still showing. It fades out as the loader ends and
    never starts or continues on the page afterwards. */
-function tryAutoRotor(){
+function hideLoadHint(){const h=document.getElementById('loadHint');if(h)h.classList.add('off')}
+function tryAutoRotor(spoolMs){
  if(!loaderActive)return;
  try{
-  if(!rotorOn)rotorStart(2200);
+  if(!rotorOn)rotorStart(spoolMs||2200);
   if(!AC)return;
-  if(AC.state==='running')disarmAutoRotor();
-  else AC.resume().then(()=>{if(!loaderActive){rotorStop(50);if(AC)AC.suspend().catch(()=>{})}else if(AC.state==='running')disarmAutoRotor()}).catch(()=>{});
+  if(AC.state==='running'){hideLoadHint();disarmAutoRotor()}
+  else AC.resume().then(()=>{if(!loaderActive){rotorStop(50);if(AC)AC.suspend().catch(()=>{})}else if(AC.state==='running'){hideLoadHint();disarmAutoRotor()}}).catch(()=>{});
  }catch(e){}
 }
 function endLoaderSound(){
- loaderActive=false;disarmAutoRotor();rotorStop(350);
+ loaderActive=false;if(autoRetryIv)clearInterval(autoRetryIv);disarmAutoRotor();rotorStop(600);
  setTimeout(()=>{if(AC&&AC.state==='running')AC.suspend().catch(()=>{})},400);
 }
 function disarmAutoRotor(){
@@ -486,18 +490,22 @@ function disarmAutoRotor(){
 }
 function firstInteraction(){
  if(!autoRotorArmed||!loaderActive)return;
- tryAutoRotor();
+ tryAutoRotor(700); // tap during loader: rotor spools up instantly
 }
 ['pointerdown','touchstart','keydown','click'].forEach(ev=>addEventListener(ev,firstInteraction,true));
 tryAutoRotor(); // immediate autoplay attempt as the loader appears
-document.addEventListener('DOMContentLoaded',tryAutoRotor);
-window.addEventListener('load',tryAutoRotor);
+document.addEventListener('DOMContentLoaded',()=>tryAutoRotor());
+window.addEventListener('load',()=>tryAutoRotor());
+autoRetryIv=setInterval(()=>{if(!loaderActive||!autoRotorArmed){clearInterval(autoRetryIv);return}tryAutoRotor()},1000); // keep retrying while loader shows
 /* loader */
 renderFilters();renderGrid();renderCfg();saveBag();renderBag();
-let pct=0;const loadIv=setInterval(()=>{pct=Math.min(100,pct+Math.random()*16);$('#loadFill').style.width=pct+'%';$('#loadPct').textContent=Math.floor(pct)+'%';
- if(pct>=100)finishLoad()},170);
-setTimeout(finishLoad,3500); // hard failsafe, loader never stuck
-let loaded=false;
+let loaded=false;const loadStart=Date.now(),LOAD_MIN=7000; // cinematic minimum so there is time to tap for sound
+const loadIv=setInterval(()=>{const el=Date.now()-loadStart;let pct=Math.min(99,(el/LOAD_MIN)*100);
+ pct=pct<70?pct:70+(pct-70)*.9; // ease the last stretch
+ $('#loadFill').style.width=pct+'%';$('#loadPct').textContent=Math.floor(pct)+'%';
+ const r=document.querySelector('.rotor');if(r)r.style.animationDuration=Math.max(.35,1.6-(el/LOAD_MIN)*1.25)+'s'; // rotor visibly spools faster
+ if(el>=LOAD_MIN)finishLoad()},100);
+setTimeout(finishLoad,9000); // hard failsafe, loader never trapped
 function finishLoad(){if(loaded)return;loaded=true;clearInterval(loadIv);$('#loadFill').style.width='100%';$('#loadPct').textContent='100%';
  endLoaderSound(); // rotor fades out with the loading screen, never continues
  setTimeout(()=>{$('#loader').classList.add('done')},350)}
