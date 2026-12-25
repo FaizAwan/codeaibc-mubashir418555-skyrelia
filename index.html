@@ -20,9 +20,6 @@ h1,h2,h3,.serif{font-family:"Cormorant Garamond",serif;font-weight:600}
 @keyframes spin{to{transform:rotate(360deg)}}
 .loadbar{width:min(340px,80vw);height:2px;background:rgba(255,255,255,.15)}#loadFill{height:100%;width:0;background:var(--gold);transition:width .2s}
 #loadPct{letter-spacing:.3em;color:var(--gold2);font-size:13px}
-#tapSound{background:transparent;border:1px solid var(--gold);color:var(--gold2);padding:11px 24px;border-radius:99px;letter-spacing:.18em;text-transform:uppercase;font-size:12px}
-#tapSound:hover{background:var(--gold);color:#04101f}
-#soundBtn{position:fixed;right:18px;bottom:18px;z-index:150;background:rgba(7,26,48,.9);border:1px solid var(--gold);color:var(--gold2);padding:11px 18px;border-radius:99px;letter-spacing:.12em;font-size:12px;text-transform:uppercase;backdrop-filter:blur(6px)}
 /* cursor */
 #cursor{position:fixed;width:34px;height:34px;border:1.5px solid var(--gold);border-radius:50%;pointer-events:none;z-index:180;transform:translate(-50%,-50%);transition:width .2s,height .2s;mix-blend-mode:difference}
 .spark{position:fixed;width:5px;height:5px;background:var(--gold2);border-radius:50%;pointer-events:none;z-index:179;animation:spark .8s forwards}
@@ -153,7 +150,7 @@ footer{padding:70px clamp(18px,6vw,80px) 34px;border-top:1px solid var(--line);b
 </style></head><body>
 <div id="loader"><div class="rotor"><i></i></div><div class="logo">SKY<span>RELIA</span></div>
 <div class="eyebrow">Spooling up the rotor</div><div class="loadbar"><div id="loadFill"></div></div><div id="loadPct">0%</div>
-
+</div>
 <div id="cursor"></div>
 <nav><a class="logo" href="#top">SKY<span>RELIA</span></a>
 <div class="links"><a href="#fleet">Fleet</a><a href="#book">Book</a><a href="#routes">Routes</a><a href="#safety">Safety</a><a href="#faq">FAQ</a></div>
@@ -237,7 +234,6 @@ footer{padding:70px clamp(18px,6vw,80px) 34px;border-top:1px solid var(--line);b
 
 <div class="modal" id="detailModal"><div class="box wide"><button class="x" data-close>✕</button><div id="detailBody"></div></div></div>
 <div class="modal" id="authModal"><div class="box"><button class="x" data-close>✕</button><div id="authBody"></div></div></div>
-
 <div id="toast"></div>
 
 <script>
@@ -415,7 +411,7 @@ addEventListener('pointermove',e=>{cur.style.left=e.clientX+'px';cur.style.top=e
  const now=Date.now();if(now-lastSpark>90&&matchMedia('(pointer:fine)').matches){lastSpark=now;const s=document.createElement('div');s.className='spark';
  s.style.left=e.clientX+'px';s.style.top=e.clientY+'px';document.body.appendChild(s);setTimeout(()=>s.remove(),820)}});
 /* ===== Helicopter rotor sound (WebAudio, synthesized) ===== */
-let AC=null,rotorNodes=null,rotorOn=false,userWantsSound=false,userMuted=false,autoRotorArmed=true;
+let AC=null,rotorNodes=null,rotorOn=false,autoRotorArmed=true,loaderActive=true;
 function buildRotor(){
  AC=new (window.AudioContext||window.webkitAudioContext)();
  const master=AC.createGain();master.gain.value=0;master.connect(AC.destination);
@@ -455,42 +451,42 @@ function rotorStart(spoolMs){
   rotorNodes.lfo.frequency.linearRampToValueAtTime(11.5,t+(spoolMs||1600)/1000);
   rotorNodes.lfo2.frequency.setValueAtTime(4,t);
   rotorNodes.lfo2.frequency.linearRampToValueAtTime(11.5,t+(spoolMs||1600)/1000);
-  rotorOn=true;updateSoundBtn();return true;
+  rotorOn=true;return true;
  }catch(e){return false}
 }
 function rotorStop(fadeMs){
- if(!AC||!rotorNodes){rotorOn=false;updateSoundBtn();return}
+ if(!AC||!rotorNodes){rotorOn=false;return}
  const t=AC.currentTime,g=rotorNodes.master.gain;
  g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);
  g.linearRampToValueAtTime(0,t+(fadeMs||900)/1000);
- rotorOn=false;updateSoundBtn();
+ rotorOn=false;
 }
-
-function updateSoundBtn(){}
-
-
-/* Maximum automation: try autoplay immediately; if the browser blocks it,
-   start automatically on the FIRST interaction anywhere on the page. */
-function tryAutoRotor(){if($('#loader.done'))return;
- if(userMuted)return;
+/* Fully automated rotor sound, ONLY on the loading screen - no buttons,
+   no visible sound UI. Autoplay is attempted immediately; browsers require
+   a user interaction for sound, so if blocked, the rotor starts
+   automatically and invisibly on the first interaction anywhere - but only
+   while the loader is still showing. It fades out as the loader ends and
+   never starts or continues on the page afterwards. */
+function tryAutoRotor(){
+ if(!loaderActive)return;
  try{
-  rotorStart(2200);
-  if(AC&&AC.state==='suspended'){
-   // Autoplay blocked: keep the spool scheduled, stay armed for first tap.
-   AC.resume().then(()=>{if(AC.state==='running')disarmAutoRotor()}).catch(()=>{});
-  }else if(AC&&AC.state==='running'){disarmAutoRotor()}
+  if(!rotorOn)rotorStart(2200);
+  if(!AC)return;
+  if(AC.state==='running')disarmAutoRotor();
+  else AC.resume().then(()=>{if(!loaderActive){rotorStop(50);if(AC)AC.suspend().catch(()=>{})}else if(AC.state==='running')disarmAutoRotor()}).catch(()=>{});
  }catch(e){}
+}
+function endLoaderSound(){
+ loaderActive=false;disarmAutoRotor();rotorStop(350);
+ setTimeout(()=>{if(AC&&AC.state==='running')AC.suspend().catch(()=>{})},400);
 }
 function disarmAutoRotor(){
  if(!autoRotorArmed)return;autoRotorArmed=false;
  ['pointerdown','touchstart','keydown','click'].forEach(ev=>removeEventListener(ev,firstInteraction,true));
 }
-function firstInteraction(e){if($('#loader.done'))return;
- if(userMuted||!autoRotorArmed)return;
- if(e.target&&e.target.closest&&e.target.closest('#tapSound,#soundBtn'))return; // buttons handle themselves
- userWantsSound=true; // a tap anywhere means: hear the rotor, keep it on
+function firstInteraction(){
+ if(!autoRotorArmed||!loaderActive)return;
  tryAutoRotor();
- if(AC&&AC.state==='running')disarmAutoRotor();
 }
 ['pointerdown','touchstart','keydown','click'].forEach(ev=>addEventListener(ev,firstInteraction,true));
 tryAutoRotor(); // immediate autoplay attempt as the loader appears
@@ -503,8 +499,6 @@ let pct=0;const loadIv=setInterval(()=>{pct=Math.min(100,pct+Math.random()*16);$
 setTimeout(finishLoad,3500); // hard failsafe, loader never stuck
 let loaded=false;
 function finishLoad(){if(loaded)return;loaded=true;clearInterval(loadIv);$('#loadFill').style.width='100%';$('#loadPct').textContent='100%';
- setTimeout(()=>{$('#loader').classList.add('done');
-userWantsSound=false;disarmAutoRotor();if(rotorOn)rotorStop(600);
- },350)}
-updateSoundBtn();
+ endLoaderSound(); // rotor fades out with the loading screen, never continues
+ setTimeout(()=>{$('#loader').classList.add('done')},350)}
 </script></body></html>
